@@ -1,0 +1,1067 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SaludTurno — Sistema de Turnos EPS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg:        #0a0e1a;
+      --surface:   #111827;
+      --card:      #161d2e;
+      --border:    #1e2d45;
+      --accent:    #00d4aa;
+      --accent2:   #3b82f6;
+      --accent3:   #f59e0b;
+      --red:       #ef4444;
+      --text:      #e8edf5;
+      --muted:     #5a6a82;
+      --font-head: 'Syne', sans-serif;
+      --font-body: 'DM Sans', sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font-body);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ─── Noise texture overlay ─── */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ─── Ambient glow blobs ─── */
+    .glow-blob {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(120px);
+      opacity: 0.12;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .glow-blob-1 { width: 600px; height: 600px; background: var(--accent); top: -200px; left: -150px; }
+    .glow-blob-2 { width: 500px; height: 500px; background: var(--accent2); bottom: -150px; right: -100px; }
+    .glow-blob-3 { width: 300px; height: 300px; background: var(--accent3); top: 40%; left: 50%; }
+
+    /* ─── Layout wrapper ─── */
+    #app { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
+
+    /* ─── HEADER ─── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 40px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(17,24,39,0.6);
+      backdrop-filter: blur(20px);
+      position: sticky; top: 0; z-index: 100;
+    }
+    .logo {
+      display: flex; align-items: center; gap: 12px;
+    }
+    .logo-icon {
+      width: 40px; height: 40px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px;
+    }
+    .logo-text { font-family: var(--font-head); font-size: 22px; font-weight: 800; letter-spacing: -0.5px; }
+    .logo-text span { color: var(--accent); }
+
+    .header-right { display: flex; align-items: center; gap: 20px; }
+    .live-badge {
+      display: flex; align-items: center; gap: 6px;
+      background: rgba(0,212,170,0.1);
+      border: 1px solid rgba(0,212,170,0.3);
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--accent);
+    }
+    .live-dot {
+      width: 7px; height: 7px;
+      background: var(--accent);
+      border-radius: 50%;
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.7); }
+    }
+    #clock {
+      font-family: var(--font-head);
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 2px;
+    }
+
+    /* ─── MAIN GRID ─── */
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 340px 1fr 280px;
+      grid-template-rows: auto 1fr;
+      gap: 24px;
+      padding: 30px 40px;
+      max-width: 1600px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    /* ─── SECTION TITLES ─── */
+    .section-label {
+      font-family: var(--font-head);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
+    /* ─── CARD BASE ─── */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+      transition: border-color 0.3s;
+    }
+    .card:hover { border-color: rgba(255,255,255,0.1); }
+
+    /* ─── LEFT PANEL: ASIGNACIÓN ─── */
+    .panel-left { grid-row: 1 / 3; display: flex; flex-direction: column; gap: 20px; }
+
+    /* Selector de servicio */
+    .service-selector .section-label { margin-bottom: 16px; }
+    .service-list { display: flex; flex-direction: column; gap: 8px; }
+    .service-btn {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: transparent;
+      cursor: pointer;
+      transition: all 0.2s;
+      color: var(--text);
+      font-family: var(--font-body);
+      font-size: 14px;
+      text-align: left;
+      position: relative;
+      overflow: hidden;
+    }
+    .service-btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      transition: opacity 0.2s;
+      border-radius: 12px;
+    }
+    .service-btn:hover::before { opacity: 1; }
+    .service-btn.active { border-color: transparent; }
+    .service-btn.active::before { opacity: 1; }
+
+    .service-btn[data-svc="MG"]::before  { background: linear-gradient(135deg, rgba(0,212,170,0.15), rgba(0,212,170,0.05)); }
+    .service-btn[data-svc="ESP"]::before { background: linear-gradient(135deg, rgba(59,130,246,0.15), rgba(59,130,246,0.05)); }
+    .service-btn[data-svc="LAB"]::before { background: linear-gradient(135deg, rgba(245,158,11,0.15), rgba(245,158,11,0.05)); }
+    .service-btn[data-svc="FAR"]::before { background: linear-gradient(135deg, rgba(239,68,68,0.15), rgba(239,68,68,0.05)); }
+    .service-btn[data-svc="ODO"]::before { background: linear-gradient(135deg, rgba(139,92,246,0.15), rgba(139,92,246,0.05)); }
+    .service-btn[data-svc="OPT"]::before { background: linear-gradient(135deg, rgba(236,72,153,0.15), rgba(236,72,153,0.05)); }
+
+    .service-btn[data-svc="MG"].active  { border-color: rgba(0,212,170,0.4); }
+    .service-btn[data-svc="ESP"].active { border-color: rgba(59,130,246,0.4); }
+    .service-btn[data-svc="LAB"].active { border-color: rgba(245,158,11,0.4); }
+    .service-btn[data-svc="FAR"].active { border-color: rgba(239,68,68,0.4); }
+    .service-btn[data-svc="ODO"].active { border-color: rgba(139,92,246,0.4); }
+    .service-btn[data-svc="OPT"].active { border-color: rgba(236,72,153,0.4); }
+
+    .svc-icon {
+      width: 38px; height: 38px;
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+      position: relative; z-index: 1;
+    }
+    .svc-info { position: relative; z-index: 1; flex: 1; }
+    .svc-name { font-weight: 500; line-height: 1; margin-bottom: 3px; }
+    .svc-count { font-size: 11px; color: var(--muted); }
+    .svc-arrow {
+      position: relative; z-index: 1;
+      font-size: 16px;
+      opacity: 0.3;
+      transition: opacity 0.2s, transform 0.2s;
+    }
+    .service-btn:hover .svc-arrow { opacity: 0.8; transform: translateX(2px); }
+    .service-btn.active .svc-arrow { opacity: 0.8; }
+
+    /* Prioridad */
+    .priority-section .section-label { margin-bottom: 12px; }
+    .priority-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .prio-btn {
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: transparent;
+      cursor: pointer;
+      color: var(--text);
+      font-family: var(--font-body);
+      font-size: 12px;
+      text-align: center;
+      transition: all 0.2s;
+    }
+    .prio-btn:hover { background: rgba(255,255,255,0.04); }
+    .prio-btn.active { background: rgba(0,212,170,0.12); border-color: rgba(0,212,170,0.5); color: var(--accent); }
+    .prio-btn .prio-emoji { font-size: 18px; display: block; margin-bottom: 4px; }
+
+    /* Botón asignar */
+    .assign-btn {
+      width: 100%;
+      padding: 16px;
+      border-radius: 14px;
+      border: none;
+      background: linear-gradient(135deg, var(--accent), #00b894);
+      color: #0a0e1a;
+      font-family: var(--font-head);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      cursor: pointer;
+      transition: all 0.25s;
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      box-shadow: 0 8px 30px rgba(0,212,170,0.25);
+    }
+    .assign-btn:hover { transform: translateY(-2px); box-shadow: 0 14px 40px rgba(0,212,170,0.35); }
+    .assign-btn:active { transform: translateY(0); }
+
+    /* Turno asignado (resultado) */
+    #assigned-result {
+      background: linear-gradient(135deg, rgba(0,212,170,0.08), rgba(59,130,246,0.08));
+      border: 1px solid rgba(0,212,170,0.2);
+      border-radius: 14px;
+      padding: 20px;
+      text-align: center;
+      display: none;
+      animation: slideUp 0.4s ease;
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    #assigned-result.visible { display: block; }
+    .result-label { font-size: 11px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; font-weight: 600; margin-bottom: 8px; }
+    .result-number {
+      font-family: var(--font-head);
+      font-size: 56px;
+      font-weight: 800;
+      color: var(--accent);
+      line-height: 1;
+      letter-spacing: -2px;
+    }
+    .result-service { font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .result-wait { font-size: 12px; margin-top: 10px; padding: 6px 14px; background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.2); border-radius: 20px; display: inline-block; color: var(--accent3); }
+
+    /* ─── CENTER: TURNO ACTUAL + COLA ─── */
+    .panel-center { display: flex; flex-direction: column; gap: 20px; }
+
+    /* Turno en atención */
+    .now-serving {
+      background: linear-gradient(135deg, #0f1f35, #111827);
+      border: 1px solid rgba(59,130,246,0.25);
+      border-radius: 20px;
+      padding: 32px;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .now-serving::after {
+      content: '';
+      position: absolute;
+      top: -1px; left: 20%; right: 20%;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent2), transparent);
+      border-radius: 2px;
+    }
+    .now-serving-label {
+      font-family: var(--font-head);
+      font-size: 11px;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      color: var(--accent2);
+      margin-bottom: 10px;
+    }
+    #current-turn-num {
+      font-family: var(--font-head);
+      font-size: 96px;
+      font-weight: 800;
+      letter-spacing: -5px;
+      line-height: 1;
+      background: linear-gradient(135deg, #fff 30%, var(--accent2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      animation: countIn 0.4s ease;
+    }
+    @keyframes countIn {
+      from { opacity: 0; transform: scale(0.85); }
+      to   { opacity: 1; transform: scale(1); }
+    }
+    #current-service-name {
+      font-size: 14px;
+      color: var(--muted);
+      margin-top: 8px;
+      font-weight: 300;
+    }
+    #current-module {
+      display: inline-flex; align-items: center; gap: 8px;
+      margin-top: 14px;
+      background: rgba(59,130,246,0.12);
+      border: 1px solid rgba(59,130,246,0.25);
+      padding: 6px 16px; border-radius: 20px;
+      font-size: 12px; color: var(--accent2); font-weight: 500;
+    }
+
+    /* Cola de espera */
+    .queue-card { flex: 1; overflow: hidden; }
+    .queue-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .queue-meta { display: flex; align-items: center; gap: 10px; }
+    .queue-badge {
+      background: rgba(245,158,11,0.12);
+      border: 1px solid rgba(245,158,11,0.25);
+      border-radius: 20px;
+      padding: 3px 10px;
+      font-size: 11px;
+      color: var(--accent3);
+      font-weight: 600;
+    }
+    .call-next-btn {
+      padding: 8px 18px;
+      background: rgba(59,130,246,0.12);
+      border: 1px solid rgba(59,130,246,0.3);
+      border-radius: 10px;
+      color: var(--accent2);
+      font-family: var(--font-body);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .call-next-btn:hover { background: rgba(59,130,246,0.22); transform: translateY(-1px); }
+
+    .queue-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 420px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .queue-grid::-webkit-scrollbar { width: 4px; }
+    .queue-grid::-webkit-scrollbar-track { background: transparent; }
+    .queue-grid::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    .queue-item {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 14px;
+      background: rgba(255,255,255,0.02);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      transition: all 0.3s;
+      animation: fadeSlide 0.4s ease;
+    }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateX(-10px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+    .queue-item:first-child {
+      background: rgba(0,212,170,0.06);
+      border-color: rgba(0,212,170,0.2);
+    }
+    .queue-item.calling {
+      background: rgba(59,130,246,0.1);
+      border-color: rgba(59,130,246,0.4);
+      animation: callAnim 0.6s ease;
+    }
+    @keyframes callAnim {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.01); border-color: var(--accent2); }
+    }
+
+    .q-position {
+      font-family: var(--font-head);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+      min-width: 28px;
+    }
+    .q-num {
+      font-family: var(--font-head);
+      font-size: 20px;
+      font-weight: 800;
+      min-width: 60px;
+    }
+    .q-info { flex: 1; }
+    .q-svc { font-size: 13px; font-weight: 500; }
+    .q-time { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .q-prio-tag {
+      font-size: 10px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .prio-normal  { background: rgba(90,106,130,0.15); color: var(--muted); }
+    .prio-adulto  { background: rgba(245,158,11,0.12); color: var(--accent3); }
+    .prio-embarazo{ background: rgba(236,72,153,0.12); color: #f472b6; }
+    .prio-discapacidad{ background: rgba(139,92,246,0.12); color: #a78bfa; }
+
+    /* ─── RIGHT PANEL: STATS + MÓDULOS ─── */
+    .panel-right { display: flex; flex-direction: column; gap: 20px; }
+
+    /* Stats */
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stat-card {
+      background: rgba(255,255,255,0.02);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 14px;
+      text-align: center;
+      transition: all 0.2s;
+    }
+    .stat-card:hover { border-color: rgba(255,255,255,0.1); transform: translateY(-2px); }
+    .stat-val {
+      font-family: var(--font-head);
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -1px;
+    }
+    .stat-name { font-size: 11px; color: var(--muted); margin-top: 4px; font-weight: 400; }
+    .s-green  { color: var(--accent); }
+    .s-blue   { color: var(--accent2); }
+    .s-yellow { color: var(--accent3); }
+    .s-red    { color: var(--red); }
+
+    /* Módulos de atención */
+    .modules-section { flex: 1; }
+    .modules-list { display: flex; flex-direction: column; gap: 8px; }
+    .module-item {
+      display: flex; align-items: center; gap: 12px;
+      padding: 12px 14px;
+      background: rgba(255,255,255,0.02);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      transition: all 0.2s;
+    }
+    .module-item:hover { border-color: rgba(255,255,255,0.08); }
+    .mod-status-dot {
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .mod-active   { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+    .mod-busy     { background: var(--accent3); box-shadow: 0 0 8px var(--accent3); }
+    .mod-inactive { background: var(--muted); }
+    .mod-info { flex: 1; }
+    .mod-name { font-size: 13px; font-weight: 500; }
+    .mod-turn { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .mod-state {
+      font-size: 10px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+    .state-libre  { background: rgba(0,212,170,0.1); color: var(--accent); }
+    .state-ocupado{ background: rgba(245,158,11,0.1); color: var(--accent3); }
+    .state-pausa  { background: rgba(90,106,130,0.1); color: var(--muted); }
+
+    /* Gráfica mini tiempo espera */
+    .wait-chart { margin-top: 6px; }
+    .wait-bars { display: flex; align-items: flex-end; gap: 4px; height: 48px; }
+    .w-bar {
+      flex: 1;
+      border-radius: 4px 4px 0 0;
+      background: linear-gradient(to top, var(--accent2), rgba(59,130,246,0.3));
+      transition: height 0.8s ease;
+      min-height: 4px;
+    }
+    .wait-x { display: flex; justify-content: space-between; margin-top: 4px; }
+    .wait-x span { font-size: 9px; color: var(--muted); }
+
+    /* ─── TOAST ─── */
+    #toast {
+      position: fixed;
+      bottom: 30px; right: 30px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 22px;
+      display: flex; align-items: center; gap: 14px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+      opacity: 0; transform: translateY(20px);
+      transition: all 0.3s; pointer-events: none;
+      z-index: 999;
+      max-width: 340px;
+    }
+    #toast.show { opacity: 1; transform: translateY(0); }
+    .toast-icon { font-size: 22px; }
+    .toast-body .toast-title { font-weight: 600; font-size: 14px; }
+    .toast-body .toast-msg { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    /* ─── FOOTER ─── */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 14px 40px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(17,24,39,0.4);
+      backdrop-filter: blur(20px);
+    }
+    .footer-info { font-size: 11px; color: var(--muted); }
+    .footer-info span { color: var(--accent); font-weight: 500; }
+
+    /* ─── Responsivo ─── */
+    @media (max-width: 1100px) {
+      main { grid-template-columns: 300px 1fr; }
+      .panel-right { display: none; }
+    }
+    @media (max-width: 720px) {
+      header { padding: 14px 20px; }
+      main { grid-template-columns: 1fr; padding: 16px 20px; }
+      .panel-left { grid-row: auto; }
+      .now-serving { padding: 24px; }
+      #current-turn-num { font-size: 72px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Ambient -->
+  <div class="glow-blob glow-blob-1"></div>
+  <div class="glow-blob glow-blob-2"></div>
+  <div class="glow-blob glow-blob-3"></div>
+
+  <div id="app">
+    <!-- HEADER -->
+    <header>
+      <div class="logo">
+        <div class="logo-icon">🏥</div>
+        <div class="logo-text">Salud<span>Turno</span></div>
+      </div>
+      <div class="header-right">
+        <div class="live-badge">
+          <div class="live-dot"></div>
+          Sistema activo
+        </div>
+        <div id="clock">00:00:00</div>
+      </div>
+    </header>
+
+    <!-- MAIN -->
+    <main>
+      <!-- ── LEFT PANEL ── -->
+      <div class="panel-left">
+
+        <!-- Selector de servicio -->
+        <div class="card service-selector">
+          <div class="section-label">Servicio</div>
+          <div class="service-list">
+            <button class="service-btn active" data-svc="MG" onclick="selectService(this)">
+              <div class="svc-icon" style="background:rgba(0,212,170,0.15)">🩺</div>
+              <div class="svc-info">
+                <div class="svc-name">Medicina General</div>
+                <div class="svc-count" id="cnt-MG">0 en espera</div>
+              </div>
+              <div class="svc-arrow">›</div>
+            </button>
+            <button class="service-btn" data-svc="ESP" onclick="selectService(this)">
+              <div class="svc-icon" style="background:rgba(59,130,246,0.15)">🔬</div>
+              <div class="svc-info">
+                <div class="svc-name">Especialistas</div>
+                <div class="svc-count" id="cnt-ESP">0 en espera</div>
+              </div>
+              <div class="svc-arrow">›</div>
+            </button>
+            <button class="service-btn" data-svc="LAB" onclick="selectService(this)">
+              <div class="svc-icon" style="background:rgba(245,158,11,0.15)">🧪</div>
+              <div class="svc-info">
+                <div class="svc-name">Laboratorio</div>
+                <div class="svc-count" id="cnt-LAB">0 en espera</div>
+              </div>
+              <div class="svc-arrow">›</div>
+            </button>
+            <button class="service-btn" data-svc="FAR" onclick="selectService(this)">
+              <div class="svc-icon" style="background:rgba(239,68,68,0.15)">💊</div>
+              <div class="svc-info">
+                <div class="svc-name">Farmacia</div>
+                <div class="svc-count" id="cnt-FAR">0 en espera</div>
+              </div>
+              <div class="svc-arrow">›</div>
+            </button>
+            <button class="service-btn" data-svc="ODO" onclick="selectService(this)">
+              <div class="svc-icon" style="background:rgba(139,92,246,0.15)">🦷</div>
+              <div class="svc-info">
+                <div class="svc-name">Odontología</div>
+                <div class="svc-count" id="cnt-ODO">0 en espera</div>
+              </div>
+              <div class="svc-arrow">›</div>
+            </button>
+            <button class="service-btn" data-svc="OPT" onclick="selectService(this)">
+              <div class="svc-icon" style="background:rgba(236,72,153,0.15)">👁️</div>
+              <div class="svc-info">
+                <div class="svc-name">Optometría</div>
+                <div class="svc-count" id="cnt-OPT">0 en espera</div>
+              </div>
+              <div class="svc-arrow">›</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Prioridad -->
+        <div class="card priority-section">
+          <div class="section-label">Tipo de atención</div>
+          <div class="priority-grid">
+            <button class="prio-btn active" data-prio="normal" onclick="selectPrio(this)">
+              <span class="prio-emoji">👤</span>General
+            </button>
+            <button class="prio-btn" data-prio="adulto" onclick="selectPrio(this)">
+              <span class="prio-emoji">👴</span>Adulto mayor
+            </button>
+            <button class="prio-btn" data-prio="embarazo" onclick="selectPrio(this)">
+              <span class="prio-emoji">🤰</span>Embarazo
+            </button>
+            <button class="prio-btn" data-prio="discapacidad" onclick="selectPrio(this)">
+              <span class="prio-emoji">♿</span>Discapacidad
+            </button>
+          </div>
+        </div>
+
+        <!-- Botón asignar -->
+        <button class="assign-btn" onclick="assignTurn()">
+          <span>🎫</span> Asignar Turno
+        </button>
+
+        <!-- Resultado -->
+        <div id="assigned-result">
+          <div class="result-label">Su turno es</div>
+          <div class="result-number" id="result-num">—</div>
+          <div class="result-service" id="result-svc">—</div>
+          <div class="result-wait" id="result-wait">⏱ Tiempo estimado: — min</div>
+        </div>
+
+      </div>
+
+      <!-- ── CENTER ── -->
+      <div class="panel-center">
+
+        <!-- Turno actual -->
+        <div class="now-serving">
+          <div class="now-serving-label">Turno en atención</div>
+          <div id="current-turn-num">—</div>
+          <div id="current-service-name">Sin turnos activos</div>
+          <div id="current-module">📍 Módulo —</div>
+        </div>
+
+        <!-- Cola -->
+        <div class="card queue-card">
+          <div class="queue-header">
+            <div>
+              <div class="section-label">Cola de espera</div>
+              <div class="queue-meta">
+                <span id="queue-total-badge" class="queue-badge">0 personas</span>
+              </div>
+            </div>
+            <button class="call-next-btn" onclick="callNext()">▶ Llamar siguiente</button>
+          </div>
+          <div class="queue-grid" id="queue-list">
+            <div style="text-align:center;padding:40px;color:var(--muted);font-size:14px">
+              Sin turnos en espera
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ── RIGHT PANEL ── -->
+      <div class="panel-right">
+
+        <!-- Stats -->
+        <div class="card">
+          <div class="section-label">Estadísticas del día</div>
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-val s-green" id="stat-atendidos">0</div>
+              <div class="stat-name">Atendidos</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-val s-blue" id="stat-espera">0</div>
+              <div class="stat-name">En espera</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-val s-yellow" id="stat-tiempo">0</div>
+              <div class="stat-name">Min promedio</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-val s-red" id="stat-prioritarios">0</div>
+              <div class="stat-name">Prioritarios</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Módulos -->
+        <div class="card modules-section">
+          <div class="section-label">Módulos de atención</div>
+          <div class="modules-list">
+            <div class="module-item">
+              <div class="mod-status-dot mod-busy"></div>
+              <div class="mod-info">
+                <div class="mod-name">Módulo 1</div>
+                <div class="mod-turn" id="mod1-turn">Atendiendo: —</div>
+              </div>
+              <span class="mod-state state-ocupado">Ocupado</span>
+            </div>
+            <div class="module-item">
+              <div class="mod-status-dot mod-active"></div>
+              <div class="mod-info">
+                <div class="mod-name">Módulo 2</div>
+                <div class="mod-turn" id="mod2-turn">Disponible</div>
+              </div>
+              <span class="mod-state state-libre">Libre</span>
+            </div>
+            <div class="module-item">
+              <div class="mod-status-dot mod-busy"></div>
+              <div class="mod-info">
+                <div class="mod-name">Módulo 3</div>
+                <div class="mod-turn" id="mod3-turn">Atendiendo: —</div>
+              </div>
+              <span class="mod-state state-ocupado">Ocupado</span>
+            </div>
+            <div class="module-item">
+              <div class="mod-status-dot mod-inactive"></div>
+              <div class="mod-info">
+                <div class="mod-name">Módulo 4</div>
+                <div class="mod-turn">Sin asignar</div>
+              </div>
+              <span class="mod-state state-pausa">Pausa</span>
+            </div>
+            <div class="module-item">
+              <div class="mod-status-dot mod-active"></div>
+              <div class="mod-info">
+                <div class="mod-name">Módulo 5</div>
+                <div class="mod-turn" id="mod5-turn">Disponible</div>
+              </div>
+              <span class="mod-state state-libre">Libre</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mini gráfica -->
+        <div class="card wait-chart">
+          <div class="section-label" style="margin-bottom:10px">Flujo de turnos — última hora</div>
+          <div class="wait-bars" id="wait-bars"></div>
+          <div class="wait-x" id="wait-x"></div>
+        </div>
+
+      </div>
+    </main>
+
+    <!-- FOOTER -->
+    <footer>
+      <div class="footer-info">EPS <span>SaludVida</span> — Sede Central · Piso 1</div>
+      <div class="footer-info" id="footer-date">Cargando...</div>
+    </footer>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast">
+    <div class="toast-icon" id="toast-icon">🎫</div>
+    <div class="toast-body">
+      <div class="toast-title" id="toast-title">Turno asignado</div>
+      <div class="toast-msg" id="toast-msg">—</div>
+    </div>
+  </div>
+
+  <script>
+    // ─── Estado ───────────────────────────────────────────────────────────────
+    const SVC = {
+      MG:  { name: 'Medicina General',  prefix: 'MG', color: '#00d4aa', wait: 8  },
+      ESP: { name: 'Especialistas',     prefix: 'ES', color: '#3b82f6', wait: 15 },
+      LAB: { name: 'Laboratorio',       prefix: 'LB', color: '#f59e0b', wait: 12 },
+      FAR: { name: 'Farmacia',          prefix: 'FA', color: '#ef4444', wait: 5  },
+      ODO: { name: 'Odontología',       prefix: 'OD', color: '#8b5cf6', wait: 10 },
+      OPT: { name: 'Optometría',        prefix: 'OP', color: '#ec4899', wait: 7  },
+    };
+
+    const PRIO = {
+      normal:       { label: 'General',      tag: 'prio-normal',   emoji: '👤' },
+      adulto:       { label: 'Adulto mayor', tag: 'prio-adulto',   emoji: '👴' },
+      embarazo:     { label: 'Embarazo',     tag: 'prio-embarazo', emoji: '🤰' },
+      discapacidad: { label: 'Discapacidad', tag: 'prio-discapacidad', emoji: '♿' },
+    };
+
+    let selectedSvc  = 'MG';
+    let selectedPrio = 'normal';
+    let counters     = { MG:1, ESP:1, LAB:1, FAR:1, ODO:1, OPT:1 };
+    let queue        = [];     // [{id, num, svc, prio, time}]
+    let currentTurn  = null;
+    let atendidos    = 0;
+    let prioritarios = 0;
+    let tiemposAtendidos = [];
+
+    // ─── Selección de servicio / prioridad ──────────────────────────────────
+    function selectService(btn) {
+      document.querySelectorAll('.service-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      selectedSvc = btn.dataset.svc;
+    }
+    function selectPrio(btn) {
+      document.querySelectorAll('.prio-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      selectedPrio = btn.dataset.prio;
+    }
+
+    // ─── Asignar turno ───────────────────────────────────────────────────────
+    function assignTurn() {
+      const svc  = SVC[selectedSvc];
+      const prio = PRIO[selectedPrio];
+      const num  = `${svc.prefix}-${String(counters[selectedSvc]).padStart(3,'0')}`;
+      counters[selectedSvc]++;
+
+      const item = {
+        id:   Date.now(),
+        num,
+        svc:  selectedSvc,
+        prio: selectedPrio,
+        time: new Date(),
+      };
+
+      // Prioritarios van al frente
+      if (selectedPrio !== 'normal') {
+        const firstNormal = queue.findIndex(q => q.prio === 'normal');
+        if (firstNormal === -1) queue.push(item);
+        else queue.splice(firstNormal, 0, item);
+        prioritarios++;
+      } else {
+        queue.push(item);
+      }
+
+      // Si no hay turno activo, tomar de una
+      if (!currentTurn) callNext(false);
+
+      renderQueue();
+      updateStats();
+      updateCounts();
+
+      // Mostrar resultado
+      const waitMin = Math.max(1, queue.findIndex(q => q.id === item.id)) * svc.wait;
+      document.getElementById('result-num').textContent  = num;
+      document.getElementById('result-svc').textContent  = svc.name;
+      document.getElementById('result-wait').textContent = `⏱ Tiempo estimado: ~${waitMin} min`;
+      document.getElementById('result-num').style.color  = svc.color;
+      const res = document.getElementById('assigned-result');
+      res.classList.remove('visible');
+      void res.offsetWidth;
+      res.classList.add('visible');
+
+      showToast('🎫', `Turno asignado: ${num}`, `${svc.name} · ${prio.emoji} ${prio.label}`);
+    }
+
+    // ─── Llamar siguiente ────────────────────────────────────────────────────
+    function callNext(animate = true) {
+      if (queue.length === 0) {
+        if (animate) showToast('ℹ️', 'Cola vacía', 'No hay turnos en espera');
+        currentTurn = null;
+        document.getElementById('current-turn-num').textContent   = '—';
+        document.getElementById('current-service-name').textContent = 'Sin turnos activos';
+        document.getElementById('current-module').textContent      = '📍 Módulo —';
+        return;
+      }
+
+      // Marcar como calling brevemente
+      if (animate && queue[0]) {
+        const el = document.getElementById(`qi-${queue[0].id}`);
+        if (el) el.classList.add('calling');
+      }
+
+      setTimeout(() => {
+        currentTurn = queue.shift();
+        if (currentTurn) {
+          atendidos++;
+          const elapsed = Math.floor(Math.random() * 10 + 5);
+          tiemposAtendidos.push(elapsed);
+          const mod = Math.floor(Math.random() * 3) + 1;
+          const svc = SVC[currentTurn.svc];
+
+          const numEl = document.getElementById('current-turn-num');
+          numEl.textContent = currentTurn.num;
+          numEl.style.setProperty('--g-color', svc.color);
+          numEl.style.background = `linear-gradient(135deg, #fff 30%, ${svc.color})`;
+          numEl.style['-webkit-background-clip'] = 'text';
+          numEl.style['-webkit-text-fill-color'] = 'transparent';
+          numEl.style['background-clip'] = 'text';
+          // Re-trigger animation
+          numEl.style.animation = 'none';
+          void numEl.offsetWidth;
+          numEl.style.animation = '';
+
+          document.getElementById('current-service-name').textContent = svc.name;
+          document.getElementById('current-module').textContent        = `📍 Módulo ${mod}`;
+
+          // Update módulos UI
+          const modEl = document.getElementById(`mod${mod}-turn`);
+          if (modEl) modEl.textContent = `Atendiendo: ${currentTurn.num}`;
+        }
+        renderQueue();
+        updateStats();
+        updateCounts();
+      }, animate ? 400 : 0);
+    }
+
+    // ─── Render cola ─────────────────────────────────────────────────────────
+    function renderQueue() {
+      const list = document.getElementById('queue-list');
+      if (queue.length === 0) {
+        list.innerHTML = `<div style="text-align:center;padding:40px;color:var(--muted);font-size:14px">Sin turnos en espera</div>`;
+        return;
+      }
+      list.innerHTML = queue.map((item, i) => {
+        const svc  = SVC[item.svc];
+        const prio = PRIO[item.prio];
+        const t    = item.time;
+        const timeStr = `${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}`;
+        return `
+          <div class="queue-item" id="qi-${item.id}">
+            <div class="q-position">#${i+1}</div>
+            <div class="q-num" style="color:${svc.color}">${item.num}</div>
+            <div class="q-info">
+              <div class="q-svc">${svc.name}</div>
+              <div class="q-time">Asignado: ${timeStr}</div>
+            </div>
+            <span class="q-prio-tag ${prio.tag}">${prio.emoji}</span>
+          </div>`;
+      }).join('');
+    }
+
+    // ─── Stats ───────────────────────────────────────────────────────────────
+    function updateStats() {
+      document.getElementById('stat-atendidos').textContent = atendidos;
+      document.getElementById('stat-espera').textContent    = queue.length;
+      const avg = tiemposAtendidos.length
+        ? Math.round(tiemposAtendidos.reduce((a,b)=>a+b,0)/tiemposAtendidos.length)
+        : 0;
+      document.getElementById('stat-tiempo').textContent      = avg;
+      document.getElementById('stat-prioritarios').textContent = prioritarios;
+    }
+
+    function updateCounts() {
+      Object.keys(SVC).forEach(k => {
+        const c = queue.filter(q => q.svc === k).length;
+        const el = document.getElementById(`cnt-${k}`);
+        if (el) el.textContent = `${c} en espera`;
+      });
+      const badge = document.getElementById('queue-total-badge');
+      badge.textContent = `${queue.length} ${queue.length === 1 ? 'persona' : 'personas'}`;
+    }
+
+    // ─── Toast ───────────────────────────────────────────────────────────────
+    let toastTimer;
+    function showToast(icon, title, msg) {
+      clearTimeout(toastTimer);
+      document.getElementById('toast-icon').textContent  = icon;
+      document.getElementById('toast-title').textContent = title;
+      document.getElementById('toast-msg').textContent   = msg;
+      const t = document.getElementById('toast');
+      t.classList.add('show');
+      toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
+    }
+
+    // ─── Reloj ───────────────────────────────────────────────────────────────
+    function updateClock() {
+      const now = new Date();
+      const h = String(now.getHours()).padStart(2,'0');
+      const m = String(now.getMinutes()).padStart(2,'0');
+      const s = String(now.getSeconds()).padStart(2,'0');
+      document.getElementById('clock').textContent = `${h}:${m}:${s}`;
+
+      const days = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+      const months = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+      document.getElementById('footer-date').innerHTML =
+        `${days[now.getDay()]}, ${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // ─── Mini gráfica flujo ──────────────────────────────────────────────────
+    function buildChart() {
+      const bars = document.getElementById('wait-bars');
+      const xax  = document.getElementById('wait-x');
+      const now  = new Date();
+      const data = Array.from({length:12}, () => Math.floor(Math.random()*80+10));
+      const max  = Math.max(...data);
+      bars.innerHTML = data.map(v =>
+        `<div class="w-bar" style="height:${Math.round((v/max)*100)+'%'}"></div>`
+      ).join('');
+      const labels = Array.from({length:12}, (_,i) => {
+        const d = new Date(now - (11-i)*5*60000);
+        return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+      });
+      xax.innerHTML = [labels[0], labels[5], labels[11]].map(l =>
+        `<span>${l}</span>`).join('');
+    }
+    buildChart();
+    setInterval(buildChart, 30000);
+
+    // ─── Demo: pre-cargar algunos turnos ─────────────────────────────────────
+    (function seedDemo() {
+      const demos = [
+        { svc: 'MG',  prio: 'adulto'  },
+        { svc: 'FAR', prio: 'normal'  },
+        { svc: 'LAB', prio: 'embarazo'},
+        { svc: 'MG',  prio: 'normal'  },
+        { svc: 'ESP', prio: 'discapacidad' },
+      ];
+      demos.forEach(d => {
+        const svc  = SVC[d.svc];
+        const num  = `${svc.prefix}-${String(counters[d.svc]).padStart(3,'0')}`;
+        counters[d.svc]++;
+        const item = { id: Date.now() + Math.random(), num, svc: d.svc, prio: d.prio, time: new Date() };
+        if (d.prio !== 'normal') {
+          prioritarios++;
+          const fi = queue.findIndex(q => q.prio === 'normal');
+          if (fi === -1) queue.push(item); else queue.splice(fi, 0, item);
+        } else {
+          queue.push(item);
+        }
+      });
+      callNext(false);
+      renderQueue();
+      updateStats();
+      updateCounts();
+    })();
+  </script>
+</body>
+</html>
